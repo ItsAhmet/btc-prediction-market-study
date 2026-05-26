@@ -23,14 +23,30 @@ Located one directory up (`../`):
 
 ## Environment
 
-- **Python:** 3.13.x recommended; 3.11+ required (per spec Section 0).
+- **Python:** 3.12.x (pinned in `.python-version`). Spec permits 3.11+; we
+  pin a single version for reproducibility (Section 0.3).
+- **Toolchain:** [`uv`](https://docs.astral.sh/uv/) is the project's Python
+  installer and venv manager. uv ships pre-built standalone Python
+  distributions, which sidesteps system-library variability on macOS
+  (the path that broke `python@3.12` from Homebrew on Tahoe).
+- **System dependency:** `libomp` (OpenMP runtime), required by `xgboost`
+  on macOS. Install with `brew install libomp`.
 - **Dependencies:** pinned exactly in `requirements.txt`. Do not float
-  versions — Section 0.3 demands reproducibility.
+  versions.
 
 ```sh
-python3.13 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+# One-time per machine
+curl -LsSf https://astral.sh/uv/install.sh | sh   # install uv
+brew install libomp                                # for xgboost
+
+# Per-clone setup
+uv python install 3.12
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+
+# Verify
+.venv/bin/python --version          # -> Python 3.12.x
+.venv/bin/python -c "import xgboost; print(xgboost.__version__)"
 ```
 
 ## Layout
