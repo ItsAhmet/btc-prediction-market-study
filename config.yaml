@@ -11,23 +11,71 @@ random_seed: 42
 # ---------------------------------------------------------------------------
 # data — sources, paths, and cleaning thresholds (Tasks 1.1, 1.2)
 # ---------------------------------------------------------------------------
+# Source roles (decided after Task 1.1 live verification, see
+# docs/task_1.1_verification.md):
+#   primary     = bitstamp — dense, daily-updated, direct HTTPS, header'd CSV,
+#                 MIT-licensed, verified gapless across 2012–present.
+#   cross_check = kraken   — sparse (no-trade minutes omitted), quarterly,
+#                 Google-Drive-hosted, headerless CSV. Used to confirm signals
+#                 found on Bitstamp are not a single-exchange artifact.
+# Schemas were confirmed against real samples in Task 1.1 (per std instr 0.4).
 data:
   sources:
-    - name: kraken
-      pair: "BTC/USD"
-      # Download URL and exact CSV schema are confirmed AGAINST THE LIVE SOURCE
-      # in Task 1.1 (per standing instruction 0.4: never code from assumption).
-      enabled: true
     - name: bitstamp
+      role: primary
       pair: "BTC/USD"
       enabled: true
+      urls:
+        bulk:    "https://raw.githubusercontent.com/ff137/bitstamp-btcusd-minute-data/main/data/historical/btcusd_bitstamp_1min_2012-2025.csv.gz"
+        updates: "https://raw.githubusercontent.com/ff137/bitstamp-btcusd-minute-data/main/data/updates/btcusd_bitstamp_1min_latest.csv"
+      raw_files:
+        bulk:    "bitstamp/btcusd_bitstamp_1min_bulk.csv.gz"
+        updates: "bitstamp/btcusd_bitstamp_1min_updates.csv"
+      schema:
+        has_header: true
+        columns: [timestamp, open, high, low, close, volume]
+        timestamp_units: seconds_utc
+        # Bitstamp is DENSE: every minute has a row. Minutes with no trades
+        # carry forward the prior price with volume=0. Task 1.2 must detect
+        # zero-volume runs and treat them as gaps (same downstream meaning
+        # as Kraken's missing rows).
+        gap_detection: zero_volume_runs
+
+    - name: kraken
+      role: cross_check
+      pair: "BTC/USD"
+      kraken_symbol: "XBTUSD"   # Kraken's internal code is XBT, not BTC
+      enabled: true
+      urls:
+        # Single ZIP bundle for ALL pairs × intervals, hosted on Google Drive.
+        # Use gdown (pinned in requirements.txt) — the Drive confirm-token flow
+        # for large public files is non-trivial via plain curl.
+        ohlcvt_bundle_gdrive_id: "1ptNqWYidLkhb2VAKuLCxmp2OXEfGO-AP"
+      raw_files:
+        bundle:    "kraken/kraken_ohlcvt_bundle.zip"   # full Drive bundle (kept; re-extract any interval without re-download)
+        csv_in_zip: "XBTUSD_1.csv"                      # the 1-min BTC/USD file inside the ZIP
+        extracted: "kraken/XBTUSD_1.csv"
+      schema:
+        has_header: false        # headerless — column names must be assigned at read
+        columns: [timestamp, open, high, low, close, volume, trades]
+        timestamp_units: seconds_utc
+        # Kraken is SPARSE: minutes with no trades are OMITTED, not filled.
+        # Task 1.2 must build the expected 1-min index and detect missing rows.
+        gap_detection: missing_minutes
 
   paths:
-    raw_dir: "data/raw"
-    clean_dir: "data/clean"
+    raw_dir:     "data/raw"
+    clean_dir:   "data/clean"
     windows_dir: "data/windows"
     # Gap files live alongside cleaned data, one per source.
-    gaps_dir: "data/clean"
+    gaps_dir:    "data/clean"
+
+  # Cross-source usable date range.
+  # Bitstamp data starts 2012-01-01 but is illiquid until ~2014; Kraken BTC/USD
+  # market launched Sept 2013. Use the overlap with meaningful liquidity on
+  # both. Applied during Task 1.2 cleaning; raw downloads contain the full
+  # range (we never throw bytes away — we filter views).
+  usable_range_start: "2014-01-01"
 
   cleaning:
     # A row is flagged "bad" if |price - prev_price| / prev_price > this.
