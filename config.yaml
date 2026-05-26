@@ -1,0 +1,113 @@
+# BTC Predictor — central configuration.
+# All thresholds, paths, fees, and split dates live HERE. No magic numbers in code.
+# (Section 0.3 of the build spec.)
+#
+# Key structure is fixed by Task 0.5. Tasks may set values for keys they own;
+# they MUST NOT invent new top-level sections without updating this file.
+# Values marked PLACEHOLDER must be set by the task that owns them before use.
+
+random_seed: 42
+
+# ---------------------------------------------------------------------------
+# data — sources, paths, and cleaning thresholds (Tasks 1.1, 1.2)
+# ---------------------------------------------------------------------------
+data:
+  sources:
+    - name: kraken
+      pair: "BTC/USD"
+      # Download URL and exact CSV schema are confirmed AGAINST THE LIVE SOURCE
+      # in Task 1.1 (per standing instruction 0.4: never code from assumption).
+      enabled: true
+    - name: bitstamp
+      pair: "BTC/USD"
+      enabled: true
+
+  paths:
+    raw_dir: "data/raw"
+    clean_dir: "data/clean"
+    windows_dir: "data/windows"
+    # Gap files live alongside cleaned data, one per source.
+    gaps_dir: "data/clean"
+
+  cleaning:
+    # A row is flagged "bad" if |price - prev_price| / prev_price > this.
+    # Quarantine only — never silently delete (Task 1.2).
+    bad_price_jump_pct: 0.10  # 10% minute-to-minute change
+
+# ---------------------------------------------------------------------------
+# windows — 5-minute window construction (Task 1.4)
+# ---------------------------------------------------------------------------
+windows:
+  window_minutes: 5
+  # Decision minutes a strategy is allowed to be evaluated at.
+  decision_minutes: [1, 2, 3, 4]
+  # Anchor windows to real clock boundaries (:00, :05, :10, ...) to match
+  # how the live markets actually run.
+  anchor_to_clock: true
+
+# ---------------------------------------------------------------------------
+# split — time-ordered data split (Task 2.1). NEVER random.
+# ---------------------------------------------------------------------------
+split:
+  # train:      oldest data up to train_end_date (exclusive)
+  # validation: train_end_date to validation_end_date (exclusive)
+  # test:       validation_end_date to end of data — LOCKED, run exactly once
+  train_end_date: "PLACEHOLDER"       # e.g. "2024-06-01" — set in Task 2.1
+  validation_end_date: "PLACEHOLDER"  # e.g. "2025-06-01" — set in Task 2.1
+
+# ---------------------------------------------------------------------------
+# costs — both cost models (Task 1.6). Switchable; standard reports show both.
+# When they disagree, trust the more pessimistic result.
+# ---------------------------------------------------------------------------
+costs:
+  model: "formula"  # "formula" | "calibrated"
+
+  formula:
+    # Spread: assume entry fills at the worse side of this spread.
+    # If the strategy exits early, apply again. Units: USD per share ($1 max payout).
+    spread_usd: 0.02
+
+    # Fee curve: highest near contract price 0.50, lowest near 0 / 1.
+    # fee_pct(price) = min_fee_pct + (base_fee_pct - min_fee_pct) * (1 - 2 * |price - 0.5|)
+    # Deliberately conservative (high) per Task 1.6 Model A.
+    fee_curve:
+      base_fee_pct: 0.035   # 3.5% peak near 0.50
+      min_fee_pct:  0.013   # 1.3% floor near 0 / 1
+
+    # Slippage: extra cost scaling with stake size.
+    # slippage_usd = slippage_per_unit_stake * stake
+    slippage_per_unit_stake: 0.001
+
+  calibrated:
+    # Built from Polymarket sample in Task 1.3, consumed by Task 1.6 Model B.
+    source_file: "data/raw/polymarket_calibration.parquet"
+
+    # Inclusion rule — which sampled markets get used in calibration.
+    # Apply in Task 1.6 Model B and LOG every market that is excluded.
+    # Values are conservative starting points; revisit against observed distribution.
+    inclusion:
+      min_trade_count: 50
+      min_total_volume_usd: 100
+
+# ---------------------------------------------------------------------------
+# strategy — signal definitions (Task 2.2)
+# ---------------------------------------------------------------------------
+strategy:
+  momentum:
+    # move_so_far = (price_at_decision - open) / open
+    # if move_so_far >  threshold: bet_up
+    # if move_so_far < -threshold: bet_down
+    # else: no_bet
+    decision_minute: 3            # must be in windows.decision_minutes
+    threshold: 0.0015             # PLACEHOLDER — swept on TRAINING period only (Task 2.3)
+    stake_usd: 1.0                # fixed; stake sizing is not the experiment here
+
+# ---------------------------------------------------------------------------
+# walk_forward — Phase 3 evaluation parameters (Task 3.2)
+# PLACEHOLDER keys reserved by Task 0.5. Values set only if Gate 2 passes.
+# ---------------------------------------------------------------------------
+walk_forward:
+  train_length: "PLACEHOLDER"     # e.g. "180D"
+  test_length: "PLACEHOLDER"      # e.g. "30D"
+  step_size: "PLACEHOLDER"        # e.g. "30D"
+  refit_cadence: "PLACEHOLDER"    # "every_step" | "every_n_steps:<n>"
