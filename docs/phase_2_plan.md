@@ -194,6 +194,48 @@ on the Chainlink number.
 
 ---
 
+## 5. The cost bar is several times larger than any plausible edge
+
+**Origin:** Task 1.6 (cost models), confirmed during Task 1.7 sample reporting.
+
+Total per-trade costs under our two models (at the Phase 1 $0.50 assumed
+share price):
+
+| Model | Spread | Fee | Slippage | **Total per $1 stake** |
+|---|---|---|---|---|
+| A (formula) | $0.020 | $0.035 (peak) | $0.001 | **5.60%** |
+| B (calibrated) | $0.050 (5× tick) | $0.0175 (peak) | $0.001 | **6.85%** |
+
+A real edge in 5-min BTC direction prediction is, charitably, 1–2
+percentage points of win rate above 50%. **The cost bar — the win rate
+needed to break even — is several times larger than that prize.**
+
+Concretely: under Model B at p=0.50, break-even win rate is
+`0.5 + 0.0685/2 = 53.43%`. To clear the cost bar after costs, the
+strategy needs roughly a **3.4 percentage-point edge over the strict
+50/50 baseline**, and more if ties are counted as losses (which moves
+the source's baseline below 50%).
+
+**This is not a bug in the work — it is the honest reality of this
+market.** It is exactly why the spec made Gate 2 a hard pass/fail.
+Strategies that look comfortably profitable in a zero-cost backtest will
+routinely lose money once realistic costs are applied. The gap between
+those two pictures is the entire point of having a cost-bar comparison.
+
+**What Phase 2 must do:**
+
+- The Phase 2 reporting (already built in Task 1.7) **always shows the
+  break-even win rate alongside the achieved win rate**, computed from
+  the actual cost model in use. Don't compare to 50%; compare to the
+  cost-bar.
+- When a strategy looks close to break-even, examine the Wilson
+  confidence interval before concluding. A 53% win rate with a CI of
+  [50%, 56%] is statistically indistinguishable from break-even — even
+  if the point estimate is above the bar.
+- A strategy that beats the cost bar at Model A but not Model B is NOT
+  a confirmed winner — under the trust-the-pessimistic rule, Model B
+  is the binding constraint when it is more pessimistic.
+
 ## How this file is maintained
 
 - Phase 1 tasks add a section here when they surface a research-significant
