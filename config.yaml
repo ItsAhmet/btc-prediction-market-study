@@ -96,12 +96,22 @@ windows:
 # ---------------------------------------------------------------------------
 # split — time-ordered data split (Task 2.1). NEVER random.
 # ---------------------------------------------------------------------------
+# Each source's window table is split by start_ts. Windows with
+#   start_ts <  train_end_date          -> train       (~60%)
+#   train_end_date <= start_ts < val_end -> validation  (~20%)
+#   start_ts >= validation_end_date     -> test         (~20%, LOCKED)
+# Dates are interpreted at 00:00:00 UTC. Shared across sources so a "train"
+# window of e.g. 2017-03-15 is in both Bitstamp's and Kraken's train set.
 split:
-  # train:      oldest data up to train_end_date (exclusive)
-  # validation: train_end_date to validation_end_date (exclusive)
-  # test:       validation_end_date to end of data — LOCKED, run exactly once
-  train_end_date: "PLACEHOLDER"       # e.g. "2024-06-01" — set in Task 2.1
-  validation_end_date: "PLACEHOLDER"  # e.g. "2025-06-01" — set in Task 2.1
+  # Shared boundaries across sources for cross-source date alignment.
+  # Calibrated to give close to 60/20/20 BY ROW COUNT on Bitstamp (primary).
+  # Kraken's earlier years are very sparse (215 windows in 2014, 4k in 2016)
+  # so the same dates yield ~52/28/20 on Kraken — acceptable for cross-check
+  # use; the role is direction confirmation, not precision match (see
+  # docs/phase_2_plan.md §2). If precision parity on Kraken is needed,
+  # switch to per-source dates.
+  train_end_date:      "2022-04-01"
+  validation_end_date: "2024-06-01"
 
 # ---------------------------------------------------------------------------
 # costs — both cost models (Task 1.6). Switchable; standard reports show both.
