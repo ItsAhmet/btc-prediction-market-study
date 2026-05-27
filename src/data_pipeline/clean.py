@@ -405,6 +405,25 @@ def save_markdown_report(reports: list[CleanReport], cfg: dict) -> Path:
             f"**Outputs:** `{r.clean_file}`, `{r.gaps_file}`, `{r.bad_rows_file}`",
             "",
         ])
+    L.extend([
+        "## Survivorship-bias caveat on quarantined rows (read before Phase 2)",
+        "",
+        "The handful of rows quarantined by the `bad_price_jump_pct` rule are, on",
+        "inspection, real BTC market events (Jan 2015 flash crash, post-Mt-Gox",
+        "volatility, May 2019 rally) — not data errors. At the 1-minute scale they",
+        "are plausibly bad ticks or liquidity artifacts, and the gaps file records",
+        "them so they are recoverable, not destroyed.",
+        "",
+        "But: the momentum hypothesis is about price moves continuing. A flash",
+        "event is a real move the strategy has an opinion about. Systematically",
+        "excluding only the wildest moments would make any backtest look calmer",
+        "than reality — a survivorship-bias risk we name here so it cannot quietly",
+        "be inherited downstream.",
+        "",
+        "Phase 2 evaluation MUST explicitly check strategy behavior during real",
+        "high-volatility periods. The durable note is in `docs/phase_2_plan.md`.",
+        "",
+    ])
     out.write_text("\n".join(L))
     return out
 

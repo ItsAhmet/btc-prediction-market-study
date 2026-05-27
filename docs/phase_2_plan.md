@@ -1,0 +1,120 @@
+# Phase 2 plan — known caveats inherited from Phase 1
+
+This file accumulates carry-forward notes from Phase 1 tasks that Phase 2
+strategy evaluation MUST address. Add to this file at the close of each
+Phase 1 task that surfaces a research-significant nuance.
+
+This file is committed (unlike `results/*`, which is regeneratable). If a
+concern surfaces here, it is permanent until explicitly addressed.
+
+---
+
+## 1. Survivorship-bias risk on quarantined high-volatility minutes
+
+**Origin:** Task 1.2 (data cleaning).
+
+**Headline:** The 10% one-minute-jump quarantine flagged **15 rows over 12
+years** that, on inspection, are real BTC market events — not data errors.
+At the 1-minute scale these are plausibly bad ticks or liquidity artifacts,
+so quarantine is defensible at the cleaning step. But the windows
+containing them are now systematically excluded from the backtest.
+
+The events:
+
+| Date | Source | Context |
+|---|---|---|
+| 2014-04-11 | Kraken (2 rows) | Post-Mt-Gox-collapse volatility |
+| 2014-04-15 | Kraken | Same era |
+| 2014-09-18, -22, -22, 11-13 | Kraken (4 rows) | Sept–Nov 2014 BTC slump |
+| 2014-12-18 | Kraken | Year-end 2014 |
+| 2015-01-06, -13, -14 | Kraken (3) + Bitstamp (1) | **Jan 2015 flash crash** ($300 → $170); both sources independently flagged it — the cross-check working as designed |
+| 2015-01-28, 2015-08-18 | Kraken (2) | 2015 volatility |
+| 2019-05-17 | Bitstamp | **May 2019 rally start** |
+
+**Reasoning correction (important):** the momentum hypothesis is about
+price moves continuing. A flash event is a real move the strategy has an
+opinion about — it is NOT noise the strategy is indifferent to.
+Systematically excluding only the wildest moments would let the backtest
+look calmer than reality. Quarantining is reasonable for cleaning hygiene;
+the windows must not silently vanish from the project.
+
+**What Phase 2 must do:**
+
+- Explicitly evaluate strategy behavior on a "high-volatility" subset of
+  the window table — e.g. windows where the intra-window high-low range
+  divided by open exceeds the (say) 99th percentile. These represent the
+  wild market conditions adjacent to the quarantined minutes.
+- Report what happens during real flash events *near but not in* the
+  quarantined minutes (the windows immediately before and after).
+- Treat the quarantined timestamps as a known list (`data/clean/{source}
+  _bad_rows.parquet` retains them) and consider, late in Phase 2, a
+  "what-if we kept them" sensitivity run with a higher jump threshold
+  (e.g. 25%) — purely to bound the survivorship-bias effect, not as the
+  primary evaluation.
+- Do not let "excluded in Task 1.2" silently become "never looked at
+  again."
+
+---
+
+## 2. Kraken cross-check has roughly half the effective sample size of Bitstamp
+
+**Origin:** Task 1.2 (cleaning) projection, confirmed in Task 1.4 (windows).
+
+**Headline (measured):**
+
+| | Bitstamp | Kraken |
+|---|---|---|
+| 5-min windows built | **986,960** | **799,417** |
+| Window-loss rate (vs aligned candidates) | 24.32% | 36.67% |
+| Up rate (ties → down, spec convention) | 49.76% | 48.80% |
+| Up rate (ties excluded from denominator) | 50.50% | 50.42% |
+| Date range | 2014-01-01 → 2026-05-26 | 2014-01-02 → 2025-12-31 |
+
+Kraken's window count is ~81% of Bitstamp's — closer than the 50%
+projection but still meaningfully smaller. The ~12 percentage-point
+loss-rate gap is real and stems from Kraken's sparse representation
+(missing-minute runs cluster in early years).
+
+**What Phase 2 must do:**
+
+- Kraken's win-rate **confidence intervals will be wider** than Bitstamp's
+  on identical strategies. Phase 2 must compute and report CIs for both,
+  not just point estimates. (Task 1.7 reporting already plans to do this.)
+- **Bitstamp is the primary evidence; Kraken confirms direction, not
+  precision.** A signal that works on Bitstamp and is *weakly positive on
+  Kraken with overlapping CIs* is consistent and counts as a confirmed
+  signal. A signal that *flips sign on Kraken* is a single-exchange
+  artifact and must be rejected.
+- Do not demand precision equivalence between the sources. Demand
+  direction consistency.
+
+---
+
+## 3. The up/down balance is close to but not exactly 50/50, and ties matter
+
+**Origin:** Task 1.4 (windows).
+
+Both sources show:
+
+- Slightly *down*-biased under the spec convention (ties → down): 49.76%
+  / 48.80% up.
+- Slightly *up*-biased with ties excluded from the denominator: 50.50% /
+  50.42% up.
+
+The gap is driven entirely by the 14k–26k zero-vol / low-liquidity ties
+per source. **Implication for honest baselines (Task 2.3):** the "always
+bet up" baseline win rate is 49.76% on Bitstamp and 48.80% on Kraken —
+NOT 50%. Strategies must beat these source-specific baselines plus costs,
+not a generic 50%. Hard-coding 50% as the bar to clear would mis-rate
+strategies by ~0.2–1.2 percentage points.
+
+---
+
+## How this file is maintained
+
+- Phase 1 tasks add a section here when they surface a research-significant
+  caveat (not for every minor finding — only for things that change Phase 2
+  conclusions if forgotten).
+- Phase 2 sets up its evaluation plan by reading this file first.
+- Each section should have: **Origin** (task), **Headline** (what's
+  measurably true), and **What Phase 2 must do** (action items).
