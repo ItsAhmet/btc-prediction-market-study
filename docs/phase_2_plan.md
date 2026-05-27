@@ -108,35 +108,89 @@ NOT 50%. Strategies must beat these source-specific baselines plus costs,
 not a generic 50%. Hard-coding 50% as the bar to clear would mis-rate
 strategies by ~0.2–1.2 percentage points.
 
-### 3a. Ties may not be legitimate betting opportunities at all
+### 3a. Ties may not be legitimate betting opportunities — and Polymarket resolves them oppositely from our convention
 
-**Origin:** Task 1.4 (windows), refined during Task 1.5 discussion.
+**Origin:** Task 1.4 (windows), refined during Task 1.5, hardened in Task 1.3.
 
 A "tie" window has `close_price == open_price` exactly — no move to be
 right about. There are ~14k of these on Bitstamp and ~26k on Kraken
 (mostly zero-vol low-liquidity windows). Under the strict spec convention
 they are silently counted as losses for every `bet_up` strategy.
 
-That is one defensible choice. But arguably, **ties are not bets the
-strategy should be placing** in the first place — they're windows where
-no real signal can exist, and where in live trading the bet might not
-resolve in either direction or might be cancelled/refunded. Counting
-them as automatic losses penalises strategies for situations that aren't
-real opportunities.
+**Polymarket's actual convention is different (verified live in Task 1.3,
+verbatim from the event response):**
 
-**What Phase 2 must decide (not now — flagged):**
+> *"This market will resolve to 'Up' if the Bitcoin price at the end of
+> the time range specified in the title is greater than or equal to the
+> price at the beginning of the time range."*
 
-- Evaluate whether ties should be excluded from the betting universe
-  entirely (i.e., treated as `no_bet` regardless of strategy direction)
-  rather than counted as losses.
-- This will materially affect the baseline up rates (the 49.76% / 48.80%
-  numbers above include ties as losses). Excluding ties from the universe
-  would yield the 50.50% / 50.42% figures as the baselines instead.
-- Decision is deferred until Phase 2 can look at how the platform we
-  eventually evaluate against actually resolves ties (some prediction
-  markets refund; others award to one side; others move the boundary).
-  For now, the engine settles ties as losses per spec; this caveat
-  reserves the right to change the convention based on Phase 2 evidence.
+So Polymarket: `close >= open → Up`. Our windows: `close > open → 'up'`.
+**Ties resolve to "Up" on Polymarket, "down" in our backtester** — a
+direct, measurable convention conflict.
+
+**What Phase 2 must decide and quantify:**
+
+- For evaluation matching Polymarket payouts, ties must be reclassified
+  as `up` outcomes (not down). This changes Bitstamp's baseline up rate
+  from 49.76% → 50.50% and Kraken's from 48.80% → 50.42%.
+- Alternatively: exclude ties from the betting universe entirely
+  (treat as `no_bet`), making them P&L-neutral regardless of strategy
+  direction. This is the more honest treatment for any real-platform
+  evaluation where a tie is ambiguous.
+- Don't pick the convention silently. Quantify the impact of each choice
+  on the final strategy results.
+
+---
+
+## 4. The "outcome" in our windows is Bitstamp's, but Polymarket pays on Chainlink
+
+**Origin:** Task 1.3 (Polymarket verification). **This is a structural
+backtest-vs-reality gap** and must be named, not hidden in the cost
+model.
+
+Polymarket's 5-minute Bitcoin Up/Down markets resolve against
+`https://data.chain.link/streams/btc-usd` — the Chainlink BTC/USD data
+stream. Our window outcomes are computed from Bitstamp's 1-minute close
+(or Kraken's, for the cross-check). **These are different price feeds
+and will diverge mid-window.**
+
+The implication is not optional or fixable by tuning costs:
+
+- For most windows the two feeds will agree on direction — the move is
+  large enough that all feeds see the same sign.
+- For **tie windows and windows where the move is tiny** (sub-tick, in
+  the noise) the feeds will frequently disagree.
+- For **volatile windows** where the price oscillates near `open` at
+  the closing moment, the feeds can resolve oppositely depending on
+  microsecond-level differences in their aggregation.
+
+**Even a perfect Bitstamp-direction predictor has an irreducible error
+floor when traded on Polymarket** — because some fraction of windows
+where Bitstamp says "up" will actually pay "down" on Chainlink (and
+vice versa). The backtest computes the Bitstamp number; the cash rides
+on the Chainlink number.
+
+**What Phase 2 must do:**
+
+- Quantify the Bitstamp↔Chainlink-implied outcome disagreement rate,
+  at least roughly. Possibilities for "Chainlink-implied":
+  - Use Polymarket's actual settled `outcomePrices` on the matched
+    5-min windows (Task 1.3 already collected this for the
+    calibration sample).
+  - Or use a known Chainlink mirror feed if one is available.
+- Report this disagreement rate as a separate "feed-divergence
+  penalty" alongside the cost drag. A 1-2 percentage point edge on
+  Bitstamp could be entirely consumed by a 1-2% feed-disagreement
+  rate.
+- Be honest: the backtest measures Bitstamp's outcome. The trading-
+  reality estimate is `backtest_winrate − feed_disagreement_rate × 2`
+  (because each disagreement flips a win to a loss, costing 2x the
+  win value in net-PnL terms).
+- Treat feed-disagreement as the **second** rule under "trust the
+  pessimistic model" — between Bitstamp and Chainlink outcomes, the
+  one our money actually pays against is the one we believe.
+- Don't paper over this with cost-model fudge factors. It deserves its
+  own column in the metrics report.
 
 ---
 

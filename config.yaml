@@ -128,14 +128,27 @@ costs:
 
   calibrated:
     # Built from Polymarket sample in Task 1.3, consumed by Task 1.6 Model B.
-    source_file: "data/raw/polymarket_calibration.parquet"
+    source_file: "data/raw/polymarket/calibration_sample.parquet"
 
     # Inclusion rule — which sampled markets get used in calibration.
     # Apply in Task 1.6 Model B and LOG every market that is excluded.
-    # Values are conservative starting points; revisit against observed distribution.
     inclusion:
-      min_trade_count: 50
       min_total_volume_usd: 100
+      # min_trade_count was specified initially but DROPPED in Task 1.3:
+      # the Gamma /events response does not expose a per-market trade count,
+      # and /trades is not filterable by market in the way that would let us
+      # compute one cheaply. Volume of $100+ at the $5 order minimum already
+      # implies real activity. See docs/task_1.3_verification.md.
+
+    # The Polymarket events response's `spread` field is a SNAPSHOT (typically
+    # at market close), which is uniformly the $0.01 tick on btc-updown-5m
+    # markets — the floor, not the active-window reality. The true active-
+    # window spread is unobservable from closed-market data. We inflate the
+    # snapshot by this factor to estimate active-window spread pessimistically.
+    # If Phase 2 backtest results prove spread-sensitive, capture real intra-
+    # window spreads via live book polling on currently-active markets.
+    # Documented in docs/task_1.3_verification.md.
+    snapshot_spread_inflation: 5.0
 
 # ---------------------------------------------------------------------------
 # strategy — signal definitions (Task 2.2)
