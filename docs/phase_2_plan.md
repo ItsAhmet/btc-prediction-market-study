@@ -108,6 +108,36 @@ NOT 50%. Strategies must beat these source-specific baselines plus costs,
 not a generic 50%. Hard-coding 50% as the bar to clear would mis-rate
 strategies by ~0.2–1.2 percentage points.
 
+### 3a. Ties may not be legitimate betting opportunities at all
+
+**Origin:** Task 1.4 (windows), refined during Task 1.5 discussion.
+
+A "tie" window has `close_price == open_price` exactly — no move to be
+right about. There are ~14k of these on Bitstamp and ~26k on Kraken
+(mostly zero-vol low-liquidity windows). Under the strict spec convention
+they are silently counted as losses for every `bet_up` strategy.
+
+That is one defensible choice. But arguably, **ties are not bets the
+strategy should be placing** in the first place — they're windows where
+no real signal can exist, and where in live trading the bet might not
+resolve in either direction or might be cancelled/refunded. Counting
+them as automatic losses penalises strategies for situations that aren't
+real opportunities.
+
+**What Phase 2 must decide (not now — flagged):**
+
+- Evaluate whether ties should be excluded from the betting universe
+  entirely (i.e., treated as `no_bet` regardless of strategy direction)
+  rather than counted as losses.
+- This will materially affect the baseline up rates (the 49.76% / 48.80%
+  numbers above include ties as losses). Excluding ties from the universe
+  would yield the 50.50% / 50.42% figures as the baselines instead.
+- Decision is deferred until Phase 2 can look at how the platform we
+  eventually evaluate against actually resolves ties (some prediction
+  markets refund; others award to one side; others move the boundary).
+  For now, the engine settles ties as losses per spec; this caveat
+  reserves the right to change the convention based on Phase 2 evidence.
+
 ---
 
 ## How this file is maintained
