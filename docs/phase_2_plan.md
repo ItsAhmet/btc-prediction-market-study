@@ -236,6 +236,46 @@ those two pictures is the entire point of having a cost-bar comparison.
   a confirmed winner — under the trust-the-pessimistic rule, Model B
   is the binding constraint when it is more pessimistic.
 
+## 6. The splits span different BTC market regimes — read validation in that light
+
+**Origin:** Task 2.1 (split), elevated during Task 2.2 commit.
+
+Boundaries: `2022-04-01` / `2024-06-01`. Mapped to BTC's history:
+
+| Split | Date span | Dominant regime(s) |
+|---|---|---|
+| **train** | 2014-01-01 → 2022-04-01 | **Mixed** — 2014–16 post-Mt-Gox lull, 2017 bull (Dec '17 ATH ~$19k), 2018 bear, 2019 recovery, 2020 COVID crash + recovery, 2021 mega-bull (Nov '21 ATH ~$69k), early 2022 fade |
+| **validation** | 2022-04-01 → 2024-06-01 | **Dominated by the 2022 bear** (Luna May '22, FTX Nov '22), 2023 recovery, early 2024 ETF/post-halving rally |
+| **test** (LOCKED) | 2024-06-01 → 2026-05-26 | **Post-2024 regime** — different conditions from training |
+
+A 5-minute momentum signal's edge can be regime-dependent: micro-structure
+that holds in a calm bear market may not survive a volatile bull, and vice
+versa. The Phase 2 process **tunes parameters on train** (bull-heavy, with
+some bear) **and confirms on validation** (predominantly bear-and-recovery).
+That is a real out-of-sample stress test, not a weakness of the split.
+
+**What Phase 2 must do, in two cases:**
+
+- **If the signal survives validation:** strong evidence. It cleared a
+  genuine regime shift. Proceed to the test-period run in Task 2.4 with
+  the validation-confirmed parameters.
+- **If the signal collapses on validation:** the result is **ambiguous**
+  between:
+  - *No real edge* — the apparent training signal was overfit to bull-era
+    micro-structure that doesn't generalise.
+  - *Real but regime-specific edge* — the signal works in bull conditions
+    and fails in bear, but the test period may again be bull-like.
+
+  Task 2.3 must distinguish these two cases — e.g., by **reporting
+  training-period performance broken down by market regime** (annual
+  buckets, or hand-tagged bull/bear sub-periods), not just an aggregate
+  number. A signal that wins in bull years and loses in bear years is a
+  different (and more honest) finding than one that wins everywhere.
+
+**Don't change the split** to give validation a more favourable regime mix.
+Spanning regimes is what makes it a real test. Read validation results with
+regime in mind, not flatly.
+
 ## How this file is maintained
 
 - Phase 1 tasks add a section here when they surface a research-significant
