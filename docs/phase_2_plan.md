@@ -276,6 +276,149 @@ That is a real out-of-sample stress test, not a weakness of the split.
 Spanning regimes is what makes it a real test. Read validation results with
 regime in mind, not flatly.
 
+## 7. Gate 2 — reframed around "WR > implied probability" (the (C) framework)
+
+**Origin:** Task 2.3 initial sweep (now archived as a 1:1-payout artifact),
+escalated when the engine's 1:1 fair-coin settlement produced 99%+ win
+rates and apparent $200k+ profits that disappear under realistic Polymarket
+economics. Settlement isn't changing — the engine's 1:1 P&L stays as a
+mechanical baseline — but **Gate 2 no longer rests on dollars from the
+1:1 model.** That number is informative (it surfaces the raw conditional
+probability of the signal) but it cannot answer "does the strategy clear
+the cost bar on a real prediction market."
+
+### Why the 1:1 model fails as Gate-2 evidence
+
+A strategy with win rate `p` would buy shares at implied price ≈ `p` on an
+efficient market. Variable-payout settlement:
+
+```
+  win at price p:  stake/p − stake  =  stake·(1−p)/p
+  loss at p:       −stake
+  E[net per trade] = p·stake·(1−p)/p − (1−p)·stake − cost
+                   = stake·(1−p) − stake·(1−p) − cost
+                   = −cost
+```
+
+In an efficient market, **expected net per trade is exactly −cost**, regardless
+of how high `p` gets. The 1:1 model said wins pay $1 always; in reality wins
+pay shrinking amounts as `p` rises. A 99% WR strategy pays only $0.01 per
+share won. The 1:1 model is wrong by exactly the gap between `(1−p)/p` and
+`1`.
+
+### The Gate-2 criterion under (C)
+
+For each (decision_minute, threshold) bucket:
+
+1. **Estimate implied probability on training only.**
+   `implied = training_WR` for that bucket. This is the price the bucket would
+   trade at on an efficient market.
+
+2. **Compute a cost-aware break-even WR** (variable-payout version):
+   `WR_break_even(p, c) = p · (1 + c)` where `c` is the per-trade cost rate
+   (Model A: 0.056, Model B: 0.0685 under current config).
+   Derivation: solve `E[net] = 0` for variable-payout settlement.
+
+3. **Evaluate on the validation slice only.**
+   Compute `validation_WR` and its Wilson 95% CI.
+
+4. **Gate-2 pass criterion (binding):**
+   `validation_WR_CI_lower > WR_break_even(implied, c_B)`
+   under Model B (the pessimistic model). The bucket has a statistically
+   significant edge over both the priced-in probability AND the cost drag.
+
+5. **Multiple-testing correction.**
+   With ~40 buckets per source per cost model, a per-bucket 95% CI gives a
+   ~50% chance of at least one false positive under the null. Use a
+   Bonferroni-corrected per-bucket alpha of `0.05 / 160 ≈ 0.0003`
+   (one-sided, 160 = 4dm × 10thresholds × 2sources × 2models) — `z ≈ 3.40`
+   on the Wilson CI. A bucket clears Gate 2 only at the corrected
+   threshold.
+
+### What this is, and is not
+
+- **What it is:** a train→validation drift test. The strategy has an edge iff
+  the validation-period conditional probability is meaningfully higher than
+  the training-period conditional probability for the SAME bucket, by enough
+  to clear the variable-payout cost bar.
+- **What it isn't:** an edge against actual Polymarket prices. We do not
+  have Polymarket data covering 2014–2024; we cannot test "did Polymarket
+  systematically misprice this bucket." (C) is the closest honest proxy:
+  if the validation-period conditional probability matches training,
+  Polymarket-on-2014–2024 (if it had existed and priced efficiently) would
+  have given zero edge.
+
+### How §4 (Chainlink feed-divergence) compounds
+
+Even a real edge over training-implied erodes by the feed-disagreement rate:
+
+```
+trading_reality_WR  ≈  Bitstamp_WR  −  2 × feed_disagreement_rate
+```
+
+Phase 2 reporting must subtract this from the validation_WR before applying
+the Gate-2 test, OR equivalently, raise `WR_break_even(p, c)` by
+`2 × feed_disagreement_rate`. The exact disagreement rate is itself a
+Phase-2 estimate (per §4), and the 0.8% middle-priced markets in the
+Task 1.3 sample is a lower bound on it.
+
+### Phase 1.8 known-answer pins — status
+
+The pinned values in `docs/known_answers.md` were computed under the engine's
+1:1 settlement, which **is not being changed**. The pins still reproduce
+exactly. The (C) framework adds NEW metrics on top of the existing engine
+output; it does not modify gross_pnl / cost_drag / net_pnl in the ledger.
+Phase 1.8 tests run unchanged and still pass. This is verified in the
+commit that lands (C) and noted there.
+
+## 8. Gate 2 verdict (2026-05-28): not cleared. Honest base case realized.
+
+**Date:** 2026-05-28
+**Commit:** see `gate-2-not-cleared` tag.
+
+Under the (C) framework agreed in §7 — validation_WR vs training-implied
+break-even at the variable-payout cost bar, Bonferroni-corrected for 160
+tests, with the §4 Chainlink feed-divergence penalty applied — **zero
+cells clear Gate 2** for either Momentum or its mean-reversion mirror,
+on either Bitstamp or Kraken.
+
+Closest-to-clearing under (C):
+- Kraken Momentum, dm=1, threshold=0.0026: 2,722 validation trades,
+  validation_WR=0.8619, training-implied=0.8028,
+  break_even_C_b = 0.8028 × 1.0685 = 0.8578. The 95% CI lower bound
+  (0.8484) misses break-even by 0.94 pp before any correction; after
+  Bonferroni and Chainlink the gap widens to ~3 pp.
+- All other "point-only" cells are at dm=1 with few trades and wide CIs.
+
+What we know is real (in raw correlation, not as edge):
+- BTC's 5-min momentum exists. `P(outcome='up' | move > th)` rises
+  monotonically with both decision_minute and threshold.
+- The conditional probability drifted UP by ~3 pp on average from
+  training (2014→2022) to validation (2022→2024). Mean-reversion is
+  not in evidence at this horizon.
+- 15-min exploration (results/exploration/15min/) shows the 5-min
+  momentum is partly microstructure that DECAYS at 15 min — same
+  shape, slightly weaker WR at matched fractional dm-positions. The
+  longer horizon does not open an obvious second thread.
+
+Why it does not clear under (C):
+- An efficient market prices a `p`-probability outcome at price `p`,
+  giving E[net] = −cost before any prediction advantage. Strategies
+  matching the conditional probability earn exactly the negative cost
+  drag. To clear, the strategy must predict MORE accurately than the
+  conditional probability training would have estimated — and the
+  drift seen between train and val is not enough to overcome the
+  variable-payout break-even `implied × (1 + cost_rate)`.
+
+What this means for the project:
+- The roadmap's predicted base case ("the edge will wash out under
+  realistic costs") IS the outcome. Per the roadmap, this is a
+  successful project result, not a failure.
+- No Task 2.4. The locked test split was never accessed under (C);
+  we do not unlock it on the basis of a negative training+validation
+  result.
+- Documented in `docs/project_outcome.md`.
+
 ## How this file is maintained
 
 - Phase 1 tasks add a section here when they surface a research-significant
