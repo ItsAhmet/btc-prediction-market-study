@@ -13,7 +13,7 @@ parsers and would be re-validated when the bundle is first opened.
 |---|---|
 | **Primary source** | Bitstamp (`ff137/bitstamp-btcusd-minute-data`) |
 | **Cross-check source** | Kraken (downloadable OHLCVT, via Google Drive) |
-| **Why Bitstamp primary** | The spec's reason for Kraken primary — "matches a US-legal exchange you might trade on later" — is now void: the venue decision is deferred to Phase 5 and may not be Kraken. On the merits as a *backtest* data source, Bitstamp is denser, fresher (daily vs quarterly), simpler (direct HTTPS vs Drive), better documented (header row + README), and MIT-licensed. Both sources are still downloaded — the two-source artifact check from Section 1.2 of the roadmap is preserved. |
+| **Why Bitstamp primary** | Decision rests on data-source quality. Bitstamp is denser (every minute has a row), fresher (daily updates vs quarterly), simpler (direct HTTPS vs Google Drive), better documented (header row + README), and MIT-licensed. Both sources are still downloaded — the two-source artifact check from Section 1.2 of the roadmap is preserved. |
 | **Bitstamp caveat for the record** | Bitstamp is a mid-tier exchange. Acceptable for 1-min candles in a 5-minute-window study, with Kraken as the independent cross-check. |
 | **Usable date range** | `2014-01-01` onward (stored in `config.yaml` as `data.usable_range_start`). Bitstamp data exists from 2012 but is illiquid until ~2014; Kraken's BTC/USD market launched September 2013. Raw downloads still contain the full range — filtering is applied at the cleaning step. |
 | **Kraken download mechanics** | `gdown==5.2.0` pinned in `requirements.txt`. Google Drive's confirm-token flow for large public files is non-trivial via plain `curl`; a small maintained library is the right trade. |
@@ -68,7 +68,7 @@ Quarterly incremental updates are published in separate Drive folders (`15RSlNuW
 
 ## Deltas from the build spec (called out)
 
-1. **Spec said "Kraken primary"; we made Bitstamp primary.** The spec's only stated reason ("matches a US-legal exchange you might trade on later") is void under the deferred-venue plan. Decision documented above.
+1. **Spec said "Kraken primary"; we made Bitstamp primary.** Decision rests on data-source quality (denser representation, daily updates, direct HTTPS hosting, header'd CSV, MIT license). Documented above.
 2. **Spec said Kraken is "downloadable CSV files (simplest, no API key, full history)".** Hosting is Google Drive — not simplest. Mitigated with `gdown`. Full history confirmed.
 3. **Spec implied "auto-updated GitHub dataset" was a single file for Bitstamp.** Actual structure is bulk gz + separate daily-updates CSV; the downloader fetches both. Headers in both files; dedupe on concat (in Task 1.2, not Task 1.1).
 4. **Spec assumed identical gap-handling per source.** Bitstamp is dense (carries forward), Kraken is sparse (omits). Two detectors, one abstraction — design documented in `config.yaml` under each source's `schema.gap_detection`.
