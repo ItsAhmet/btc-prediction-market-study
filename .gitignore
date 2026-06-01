@@ -55,6 +55,13 @@ data/windows/*
 results/*
 !results/.gitkeep
 
+# Latency-observation experiment — session captures and analysis outputs
+experiments/latency_observation/data/*
+!experiments/latency_observation/data/.gitkeep
+experiments/latency_observation/results/*
+!experiments/latency_observation/results/.gitkeep
+experiments/latency_observation/active_markets.json
+
 # Secrets (none expected in Phases 1–3, but defensive)
 .env
 *.key

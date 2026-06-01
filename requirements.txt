@@ -16,3 +16,10 @@ jupyter==1.1.1
 # Google Drive downloader (Kraken OHLCVT bundle hosting). Tiny, well-maintained;
 # replaces a hand-rolled confirm-token curl helper. Added in Task 1.1.
 gdown==5.2.0
+
+# Latency-observation experiment (experiments/latency_observation/).
+# Read-only WebSocket listeners + live + post-session visualization.
+# Not used by the validated backtester or Phase 1.8 tests.
+websockets==12.0
+plotly==5.24.1
+dash==2.18.2
