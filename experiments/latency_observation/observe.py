@@ -33,6 +33,7 @@ import argparse
 import asyncio
 import csv
 import json
+import logging
 import signal
 import sys
 import time
@@ -41,6 +42,8 @@ from pathlib import Path
 from typing import Any
 
 import websockets
+
+LOG = logging.getLogger("latency_obs")
 
 EXP_DIR = Path(__file__).resolve().parent
 ACTIVE_MARKETS = EXP_DIR / "active_markets.json"
@@ -113,7 +116,7 @@ async def coinbase_listener(
         except (websockets.exceptions.ConnectionClosed, OSError) as e:
             if stop_event is not None and stop_event.is_set():
                 return
-            print(f"[coinbase] reconnecting after: {type(e).__name__}: {e}")
+            LOG.warning("[coinbase] reconnecting after: %s: %s", type(e).__name__, e)
             await asyncio.sleep(2)
         except asyncio.CancelledError:
             return
@@ -154,7 +157,7 @@ async def polymarket_listener(
         except (websockets.exceptions.ConnectionClosed, OSError) as e:
             if stop_event is not None and stop_event.is_set():
                 return
-            print(f"[polymarket] reconnecting after: {type(e).__name__}: {e}")
+            LOG.warning("[polymarket] reconnecting after: %s: %s", type(e).__name__, e)
             await asyncio.sleep(2)
         except asyncio.CancelledError:
             return
@@ -311,12 +314,14 @@ async def capture_session(
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     start_utc = datetime.now(tz=timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     csv_path = DATA_DIR / f"session_{start_utc}.csv"
-    print(f"Session start: {start_utc}")
-    print(f"Output:        {csv_path.relative_to(Path(__file__).resolve().parents[2])}")
-    print(f"Duration:      {duration_s}s")
-    print(f"Coinbase WS:   {COINBASE_WS}")
-    print(f"Polymarket WS: {POLYMARKET_WS}  ({len(asset_ids)} assets)")
-    print()
+    log_path = DATA_DIR / f"session_{start_utc}.log"
+    _setup_logging(log_path)
+    LOG.info("Session start: %s", start_utc)
+    LOG.info("CSV:           %s", csv_path)
+    LOG.info("Log:           %s", log_path)
+    LOG.info("Duration:      %ds", duration_s)
+    LOG.info("Coinbase WS:   %s", COINBASE_WS)
+    LOG.info("Polymarket WS: %s  (%d assets)", POLYMARKET_WS, len(asset_ids))
 
     fh = csv_path.open("w", newline="")
     writer = csv.writer(fh)
@@ -360,12 +365,36 @@ async def capture_session(
                 pass
         fh.flush(); fh.close()
 
-    print(f"\nDone.")
-    print(f"  events captured: {state['n_events']:,}")
-    print(f"    coinbase:      {state['n_cb']:,}")
-    print(f"    polymarket:    {state['n_pm']:,}")
-    print(f"  CSV: {csv_path}")
+    LOG.info("Done.")
+    LOG.info("  events captured: %d", state["n_events"])
+    LOG.info("    coinbase:      %d", state["n_cb"])
+    LOG.info("    polymarket:    %d", state["n_pm"])
+    LOG.info("  CSV: %s", csv_path)
     return csv_path
+
+
+def _setup_logging(log_path: Path) -> None:
+    """Tee log records to both a file (per-session) and stderr.
+
+    Fix C: previously observe.py wrote via print() to stdout/stderr only,
+    so reconnect events and errors were lost if stdout wasn't captured.
+    A persistent log file makes post-session diagnosis possible.
+    """
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    formatter = logging.Formatter(
+        fmt="%(asctime)s.%(msecs)03d  %(levelname)-7s  %(message)s",
+        datefmt="%Y-%m-%dT%H:%M:%S",
+    )
+    formatter.converter = time.gmtime
+    file_h = logging.FileHandler(log_path, mode="a")
+    file_h.setFormatter(formatter)
+    stream_h = logging.StreamHandler(sys.stderr)
+    stream_h.setFormatter(formatter)
+    LOG.handlers.clear()
+    LOG.addHandler(file_h)
+    LOG.addHandler(stream_h)
+    LOG.setLevel(logging.INFO)
+    LOG.propagate = False
 
 
 def main() -> int:

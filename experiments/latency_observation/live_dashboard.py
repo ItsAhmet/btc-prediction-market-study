@@ -56,6 +56,14 @@ ROLLING_WINDOW_S = 300            # 5-minute live view
 MEANINGFUL_MOVE_PCT = 0.0005      # 0.05% per spec
 MEANINGFUL_LOOKBACK_S = 60        # compare to the price 60s ago
 
+# Fix A — focal-asset rollover.
+# When the currently-displayed focal asset goes STALE_FOCAL_S without any
+# fresh event, advance to the next-soonest-ending market that is still
+# emitting. Without this, a 5-min market resolving 5 minutes into the
+# session leaves the focal panel flat — and looks identical to a feed
+# dropout. See diagnosis of session_20260601T022630Z.
+STALE_FOCAL_S = 30.0
+
 
 def find_latest_session(data_dir: Path) -> Path | None:
     sessions = sorted(data_dir.glob("session_*.csv"), key=lambda p: p.stat().st_mtime)
@@ -111,17 +119,28 @@ def coinbase_implied_probability(open_price: float | None, current_price: float 
     return 0.5
 
 
-def build_app(session_path: Path, focal_asset_id: str, focal_market_meta: dict) -> dash.Dash:
+def build_app(session_path: Path, initial_focal_asset_id: str, initial_focal_meta: dict,
+              all_markets: list[dict]) -> dash.Dash:
     app = dash.Dash(__name__)
     app.title = "Polymarket vs Coinbase — latency observation (read-only)"
+
+    # Mutable focal state owned by the dashboard process. Updated when the
+    # current focal's last event arrival exceeds STALE_FOCAL_S.
+    focal_state = {
+        "asset_id": initial_focal_asset_id,
+        "meta": initial_focal_meta,
+        "history": [(initial_focal_meta.get("slug", "?"), 0.0)],  # (slug, t_picked_s)
+    }
 
     info_html = html.Div([
         html.H3("Latency observation — read-only", style={"marginBottom": "4px"}),
         html.Div([
             html.Span("session: ", style={"opacity": 0.6}),
             html.Code(session_path.name),
-            html.Span("    focal market: ", style={"opacity": 0.6, "marginLeft": "12px"}),
-            html.Code(focal_market_meta.get("slug", "?")),
+            html.Span("    focal: ", style={"opacity": 0.6, "marginLeft": "12px"}),
+            html.Code(id="focal-slug"),
+            html.Span(id="focal-rollover-note", style={"opacity": 0.5, "marginLeft": "10px",
+                                                       "fontSize": "11px"}),
         ], style={"fontSize": "12px"}),
         html.Div([
             html.Span("Coinbase BTC/USD: ", style={"opacity": 0.6}),
@@ -143,13 +162,89 @@ def build_app(session_path: Path, focal_asset_id: str, focal_market_meta: dict) 
         [Output("three-panel", "figure"),
          Output("cb-now", "children"),
          Output("pm-now", "children"),
-         Output("cb-implied", "children")],
+         Output("cb-implied", "children"),
+         Output("focal-slug", "children"),
+         Output("focal-rollover-note", "children")],
         [Input("tick", "n_intervals")],
     )
     def update(_):
-        return _build_figure(session_path, focal_asset_id, focal_market_meta)
+        # Re-check focal-asset staleness before rendering.
+        rolled = _maybe_roll_focal(session_path, focal_state, all_markets)
+        fig, cb_n, pm_n, cb_i = _build_figure(
+            session_path, focal_state["asset_id"], focal_state["meta"],
+        )
+        slug_label = focal_state["meta"].get("slug", "?")
+        if rolled:
+            note = f"  (rolled @ t≈{focal_state['history'][-1][1]:.1f}s; "\
+                   f"history: {' → '.join(s for s, _ in focal_state['history'])})"
+        elif len(focal_state["history"]) > 1:
+            note = f"  (rolled history: {' → '.join(s for s, _ in focal_state['history'])})"
+        else:
+            note = ""
+        return fig, cb_n, pm_n, cb_i, slug_label, note
 
     return app
+
+
+def _maybe_roll_focal(session_path: Path, focal_state: dict,
+                      all_markets: list[dict]) -> bool:
+    """If the current focal asset hasn't seen an event in STALE_FOCAL_S,
+    advance to the next-soonest-ending market still emitting events.
+    Returns True iff a roll happened.
+    """
+    if not session_path.exists():
+        return False
+    try:
+        df = pd.read_csv(session_path, usecols=["local_ns", "source", "token_id"])
+    except (pd.errors.EmptyDataError, ValueError):
+        return False
+    if df.empty:
+        return False
+    pm = df[df["source"] == "polymarket"]
+    if pm.empty:
+        return False
+
+    # Convert to "seconds since session start" using the global min.
+    t0_ns = int(df["local_ns"].min())
+    t_now_s = (int(df["local_ns"].max()) - t0_ns) / 1e9
+
+    # Last event time per asset_id (seconds since start)
+    last_per_asset = (pm.groupby("token_id")["local_ns"].max() - t0_ns) / 1e9
+
+    cur = str(focal_state["asset_id"])
+    cur_last = float(last_per_asset.get(cur, -1.0)) if cur in last_per_asset.index else -1.0
+    age_s = t_now_s - cur_last if cur_last >= 0 else float("inf")
+    if age_s < STALE_FOCAL_S:
+        return False
+
+    # Find a fresh focal — soonest-ending market whose Up token was seen
+    # within STALE_FOCAL_S. Build candidate list from active_markets metadata.
+    now = datetime.now(timezone.utc)
+    candidates = []
+    for m in all_markets:
+        token = m.get("up_token_id")
+        if not token or token == cur:
+            continue
+        if token not in last_per_asset.index:
+            continue
+        token_age = t_now_s - float(last_per_asset[token])
+        if token_age > STALE_FOCAL_S:
+            continue
+        end = m.get("end_date")
+        if not end:
+            continue
+        end_dt = datetime.fromisoformat(end.replace("Z", "+00:00"))
+        if end_dt <= now:
+            continue
+        candidates.append((m, end_dt))
+    candidates.sort(key=lambda x: x[1])
+    if not candidates:
+        return False
+    new_m = candidates[0][0]
+    focal_state["asset_id"] = new_m["up_token_id"]
+    focal_state["meta"] = new_m
+    focal_state["history"].append((new_m.get("slug", "?"), float(t_now_s)))
+    return True
 
 
 def _build_figure(session_path: Path, focal_asset_id: str, focal_market_meta: dict):
@@ -283,7 +378,7 @@ def main() -> int:
     print(f"Session: {path.name}")
     print(f"Focal:   {focal['slug']}  end={focal['end_date']}")
     print(f"Open:    http://127.0.0.1:{args.port}")
-    app = build_app(path, focal["up_token_id"], focal)
+    app = build_app(path, focal["up_token_id"], focal, markets)
     app.run(debug=False, port=args.port)
     return 0
 
