@@ -1,259 +1,361 @@
 # btc-prediction-market-study
 
-A research study testing whether short-horizon (5-minute) Bitcoin price
-direction can be predicted well enough to beat the prices a prediction
-market would offer, after costs. Public historical data only; no trading
-or live capital involved.
+A two-week investigation into whether a popular Polymarket trader's
+strategy could be replicated. The honest answer turned out to be no —
+supported four different ways.
 
-## Motivation
+## The story
 
-Short-horizon crypto prediction markets — 5-minute Bitcoin up/down
-contracts — have drawn attention, with claims circulating that automated
-strategies generate consistent profits. This project tests the
-underlying premise: is there a predictable, tradeable edge, or is the
-apparent profitability something else — momentum that's already priced
-in, market-making rather than prediction, or selection bias in which
-results get publicized? The goal was a truthful answer from public data,
-not a flattering one.
+It started with screenshots. A Polymarket trader called JetFadil
+appeared to be making thousands of dollars a day on 5-minute Bitcoin
+up-or-down markets. The mechanic looked simple: bet "up" or "down" on
+whether BTC closes higher or lower in five minutes. The P&L curves
+looked real. The screenshots circulated widely. The obvious question:
+is this something a careful person could replicate?
 
-## The question
+Before risking any money, I wanted a rigorous answer. So I built one.
 
-> *Does Bitcoin's price exhibit short-horizon momentum strong enough to
-> profit from on a prediction market — when the market's contract prices
-> already reflect the same information you would use to bet?*
+Over the next two weeks I built a quantitative backtesting framework
+from scratch, tested it against twelve years of BTC price data,
+reviewed the most popular publicly available competing implementations,
+analyzed the proposed alternative explanation (latency arbitrage rather
+than directional prediction), and ran an 8-hour live measurement of the
+proposed mechanism. Each of the four lines of evidence pointed the same
+direction.
 
-## The answer
+<p align="center">
+  <img src="assets/01_latency_observation_headline.png"
+       alt="Histograms of Polymarket order-book lag, baseline vs triggered by Coinbase BTC moves, showing heavy overlap with triggered median lower than baseline (ratio 0.59 — the proposed stale-order-book mechanism not visible at home-connection scale)." />
+</p>
 
-**No.** Under the rigorous test the project ran — `validation_WR >
-training_implied × (1 + cost_rate)`, with Bonferroni correction across
-160 candidate (decision_minute × threshold × source × strategy) cells
-and a feed-divergence penalty — **0 cells clear the cost bar.** The
-momentum is real in raw correlation, and even strengthened ~3 percentage
-points from 2014–2022 to 2022–2024, but it is already priced in by an
-efficient market; after costs and multiple-testing correction, no signal
-clears break-even.
+*Eight-hour live observation, June 1st 2026. Polymarket's order book
+lag relative to Coinbase BTC spot, split by whether BTC was actually
+moving (triggered) vs flat (baseline). The proposed stale-order-book
+mechanism — Polymarket prices going stale during real BTC moves —
+would show triggered lag much larger than baseline. The opposite
+happened: ratio 0.59. The mechanism isn't visible at the scale a home
+connection can observe.*
 
-A rigorous "no" was the goal. The project was designed to produce a
-truthful answer cheaply rather than a flattering one expensively. The
-honest negative is the deliverable.
+## The verdict
 
-## Why this result is trustworthy
+No replicable directional edge exists on this market for someone
+trading from a home connection. The momentum signal is real but
+already priced in. The latency-arbitrage alternative requires
+sub-millisecond infrastructure that home internet can't match. The
+full evidence — four independent confirmations — is below, but the
+short version is: this project succeeded at exactly what it was
+designed to do, which was to deliver a truthful answer cheaply rather
+than an expensive lesson learned by losing money.
 
-The first run of the Phase 2 sweep produced 99% training win rates and
-apparent $232k profit at high thresholds. The numbers were mathematically
-correct — independent computation matched the backtester row-for-row;
-no leak. But the engine settled every trade with a 1:1 payout (win →
-+$1, loss → −$1), which is equivalent to buying every share at $0.50
-regardless of the actual market price. **In an efficient prediction
-market, a contract that wins 99% of the time prices near $0.99, where
-a win pays ~$0.01 and a loss costs $1 — netting zero before costs.**
+## Headline
 
-The discipline that caught this:
+The honest answer is **no profitable edge is accessible from a home
+connection on this market**, supported by four independent
+confirmations:
 
-> *"Treat a too-good backtest as a bug. First hypothesis is a data leak
-> or a costing error. Investigate before celebrating."*
+### Confirmation 1 — backtest verdict (binding)
 
-The framework was then reframed from *"does the strategy make money
-under 1:1 payout?"* to *"is the strategy's validation win rate
-significantly higher than the training-implied probability of the same
-signal bucket, by enough to clear the variable-payout cost bar?"* Under
-that reframed test, with proper multiple-testing correction, no cell
-clears. The apparent edge dissolves under realistic prediction-market
-economics — exactly as the original brief predicted as the base case.
+Under the (C)-framework test the project ran —
+`validation_WR > training_implied_probability × (1 + cost_rate)` with
+Bonferroni correction across 160 candidate (decision_minute ×
+threshold × source × strategy) cells and a Chainlink feed-divergence
+penalty — **0 of 160 cells clear the cost bar.**
 
-This self-correction — catching a false-positive trap before shipping
-it as a result — is the most important thing the project does.
+The momentum signal is real in raw correlation (and even strengthened
+~3 percentage points from 2014–2022 to 2022–2024 in training), but it
+is already priced in by an efficient market; after costs and
+multiple-testing correction, no signal clears break-even on the
+validation period. The locked test split was never opened — a negative
+result on validation does not earn a test-set look.
 
-## Methodology
+<p align="center">
+  <img src="assets/02_phase2_gate2_verdict.png"
+       alt="Heatmap of Bitstamp Momentum edge over break-even, across decision minutes 1–4 and thresholds 0.05% to 1.80%. Cells colored by edge in percentage points (red = positive, blue = negative). Zero cells have a navy frame indicating they cleared the Bonferroni-corrected Wilson CI test. Every cell shows a negative edge." />
+</p>
 
-The substance of the project is the test design, not the conclusion.
+*Bitstamp Momentum sweep, the binding Gate-2 verdict figure. Each cell
+shows the strategy's validation win rate minus the break-even win rate
+under Model B (calibrated cost model) with the Chainlink penalty
+applied. Cells that statistically cleared the cost bar would be framed
+in navy — **there are no navy frames in this figure, or in any of the
+other three matching figures** (`results/sweeps/charts/`) for the other
+strategy × source combinations. The numerical edge values range from
+−5.8 pp to −0.5 pp; not a single cell out of 160 across the full
+(strategy × source × cost-model) matrix passes the corrected test.*
 
-### Structurally-enforced lookahead barrier
+### Confirmation 2 — independent review of publicly available competing implementations
 
-Strategies receive a `VisibleData` object. By dataclass definition, that
-object has no `close_price` field — the post-decision price is
-unreachable through this API at the type level, not merely by
-convention. The shuffle test in the Gate 1 validation suite verifies
-this empirically: shuffling outcome labels produces statistically
-indistinguishable win rates, exactly the signature of a true no-leak
-implementation.
+The most popular publicly available implementation in this space (an
+open-source bot at 249 stars at time of review) exhibits exactly the
+failure modes our framework was designed to catch:
 
-### Two cost models, bracketing reality in opposite directions
+- it tracks BTC spot price instead of Polymarket share prices,
+  ignoring variable-payout economics;
+- it models no fees, spread, or slippage;
+- it has no historical backtest, only forward paper-trading;
+- it benchmarks "win rate" against 50% rather than against the
+  market's implied probability at time of bet.
 
-- **Model A (formula):** conservative on fees (3.5% peak), modest on
-  spread (1¢). Always available; no external data required.
-- **Model B (calibrated):** real fee curve from a 500-market Polymarket
-  sample (`rate=0.07, exponent=1`); spread inflated 5× from the snapshot
-  tick to estimate the active-window value pessimistically.
+A contributor empirically tested one of the bot's three core signals on
+**4,678 samples** and reported a **35.3% win rate**, in a public issue
+thread, with the contributor's own conclusion that the signal is "not
+usable." This is independent corroboration that strategies built
+without the cost-bar and implied-probability discipline this project
+applies do not produce a profitable edge on this market.
 
-The "trust the more pessimistic" rule applies per strategy and per cell.
+### Confirmation 3 — third-party microstructure analysis
 
-### Time-ordered train / validation / locked-test split
+A separate analysis of the market microstructure on Polymarket's
+short-window BTC contracts concluded that the visible profitable
+trading pattern on this market is best explained as **latency
+arbitrage**, not directional prediction — specifically, exploiting the
+brief lag between live spot-exchange prices and slower-updating
+Polymarket order books. That analysis explicitly identified the
+infrastructure requirement: **sub-millisecond colocation, or a
+Dublin/London VPS at 1–5 ms round-trip to Polymarket's London servers.**
 
-- **Training:** 2014-01-01 → 2022-04-01 (~60% of windows on the primary
-  source).
-- **Validation:** 2022-04-01 → 2024-06-01 (~20%). Dominated by the
-  2022 bear market — a real regime stress test.
-- **Test:** 2024-06-01 onward. **Locked.** Read only once, in Task 2.4,
-  via a `load_locked_test_set(source, *, unlock_test_set=True)` loader
-  that requires keyword-only opt-in and prints a multi-line warning on
-  every access. The test split was never opened: the validation-period
-  result was negative, so unlocking the test split would only have added
-  multiple-testing problems without changing the verdict.
+This positions any profitable activity on this market as a structural
+infrastructure edge rather than a strategic forecasting edge — visible
+to participants with the right network position, not to a researcher
+or trader operating from a home connection at typical
+North-American latencies.
 
-### Bonferroni-corrected multi-cell test
+### Confirmation 4 — live 8-hour observation (rules out home-connection access to the latency mechanism)
 
-The (C) framework tests 160 candidate cells (4 decision minutes × 10
-thresholds × 2 sources × 2 strategies). A per-cell 95% Wilson CI gives
-a ~50% chance of at least one false positive under the null. The
-binding Gate 2 criterion uses a Bonferroni-corrected per-cell alpha of
-`0.05 / 160 ≈ 0.000313` (one-sided, `z ≈ 3.40`).
+The third-party microstructure analysis says the mechanism is real but
+requires sub-millisecond network access. This project tested the
+contrapositive: if a home connection sits a long round-trip away from
+both feeds, does the lag mechanism look real on data captured at home?
 
-### Gate system
+An **8-hour live capture** (2026-06-01 03:35–11:35 UTC, during US
+morning crypto hours), 1.5 million events across 5 active markets ×
+Up/Down tokens, ran the matched-count baseline-vs-triggered test
+described in the hero figure. **Triggered/baseline ratio: 0.59.**
+Polymarket responded slightly *faster* during volatile Coinbase
+periods than during flat ones — the opposite of "stale order book
+lagging behind spot."
 
-Discrete pass/fail checkpoints, with a tag at each gate:
+<p align="center">
+  <img src="assets/03_session_three_panel.png"
+       alt="Three stacked time-series panels covering the full 8-hour session. Top: Coinbase BTC-USD spot price. Middle: Polymarket Up-token midprice for the focal asset. Bottom: instantaneous lag in seconds. The lag panel oscillates around zero with both positive and negative excursions; no systematic positive tilt." />
+</p>
 
-- **Gate 1 (`gate-1-passed`):** the backtester itself is correct. Verified
-  by a five-test pytest suite (13 parametrised IDs across both sources):
-  AlwaysUp known-answer, deterministic cost-drag pin, zero-cost random
-  Wilson CI, cost monotonicity, and the shuffle-test lookahead trip-wire.
-- **Gate 2 (`gate-2-not-cleared`):** the question. Tag records the
-  honest negative.
+*The full 8-hour session view. Top panel: Coinbase BTC-USD spot. Middle:
+Polymarket Up midprice for the focal asset. Bottom: instantaneous lag,
+defined as `age(PM mid) − age(last meaningful CB move)`. Positive and
+growing would mean Polymarket is stale relative to a recent CB move.
+The series oscillates around zero with no systematic positive tilt —
+visual confirmation that there is no measurable lag-arbitrage window
+at this connection's scale.*
 
-## Reusable toolkit
+Combined: confirmation 3 establishes that the mechanism would require
+infrastructure most observers lack; confirmation 4 demonstrates that
+without that infrastructure the mechanism is invisible. The two
+together close the loop: **even if a profitable opportunity exists on
+this market, it is structurally inaccessible without sub-millisecond
+co-location or a low-latency VPS to Polymarket's London servers —
+infrastructure beyond what a home connection can provide.**
 
-What survives independent of the verdict:
+## Methodology — the four pieces of the pipeline
 
-- **Data pipeline.** Public-read-only fetchers for Kraken (OHLCVT via
-  Google Drive) and Bitstamp (1-min via a maintained GitHub mirror).
-  Each fetcher is scope-locked at the code level: no auth, no orders,
-  no account creation. Re-runnable; cached. Both sources' schemas were
-  verified against live bytes before any parser code was written.
-- **Cleaning + gap detection.** Per-source detectors (Bitstamp: zero-
-  volume runs; Kraken: missing minutes) write into a unified gaps file
-  schema so window construction is source-agnostic.
-- **Window reconstruction.** 5-minute (and 15-minute, in exploration)
-  windows anchored to real clock boundaries, with any window
-  overlapping any gap entry excluded.
-- **Backtester engine.** A typed `Strategy` Protocol whose `decide()`
-  method takes only a `VisibleData`. Vectorised runner; ledger schema;
-  zero-cost and two real cost models.
-- **Metrics & reporting.** Win rate side-by-side with break-even-after-
-  costs (computed from realised costs, not assumed); Wilson 95% CIs on
-  everything; equity curve PNGs.
-- **Validation suite.** The five Gate 1 tests above. `pytest tests/`
-  reproduces all pinned values to the cent and proves the lookahead
-  barrier is intact.
-- **Locked-test loader.** Discipline at the code level — the test split
-  cannot be read without keyword-only opt-in and a loud warning every
-  time.
-- **Documentation.** Verification reports for each external source, an
-  eight-section Phase 2 plan capturing every inherited caveat, the
-  deterministic known-answer pins, and the close-out summary.
+The substance of the project is the test design. Each piece is small,
+self-contained, and validated.
 
-## Secondary observations
+### Data pipeline
 
-These are not Gate 2 evidence but are documented as honest research
-findings:
+Public, read-only fetchers for Bitstamp (1-minute BTC/USD via a
+maintained GitHub mirror) and Kraken (OHLCVT via Google Drive). Source
+schemas were verified against live bytes before any parser was written.
+Both sources are cleaned into a unified per-minute table with a
+shared gaps-file abstraction (Bitstamp: zero-volume runs; Kraken:
+missing minutes) so window construction is source-agnostic.
 
-- **Train → validation drift.** The conditional probability
-  `P(outcome='up' | move > th)` rose by approximately +3.2 percentage
-  points on Bitstamp and +3.4 pp on Kraken from training (2014–2022)
-  to validation (2022–2024), averaged across the threshold grid. 5-minute
-  momentum strengthened over those 2 years. Not enough to clear the
-  variable-payout cost bar, but worth recording.
-- **15-minute microstructure decay.** At matched fractional decision
-  positions (5-min `dm∈{1,2,3,4}` ↔ 15-min `dm∈{3,6,9,12}`), 15-minute
-  win rates are 1–2 pp *weaker* at the informative dm-fractions. The
-  5-min momentum effect is partly driven by short-horizon micro-
-  structure that decays at the longer horizon — a real autocorrelation-
-  structure observation, even though it doesn't open an alternative
-  trading thread.
+A separate calibration sample of 500 closed Polymarket
+`btc-up-or-down-5m` markets was fetched via the read-only Gamma API
+for Model B (calibrated cost model).
 
-## Repository layout
+### Backtester
+
+A typed `Strategy` Protocol whose `decide()` method takes only a
+`VisibleData` — a dataclass with no `close_price` field by
+construction. The lookahead barrier is enforced at the type level, not
+by convention. Two cost models in opposite-directional brackets
+(Model A formula-conservative on fees, Model B calibrated-conservative
+on spread). Metrics report break-even-after-costs side-by-side with
+achieved win rate; Wilson 95% CIs on every win-rate number.
+
+<p align="center">
+  <img src="assets/04_alwaysup_cost_drag.png"
+       alt="Cumulative net P&L equity curve for the AlwaysUp baseline strategy on Bitstamp under the calibrated Model B cost model. A monotonically declining line ending at approximately −$72,000, illustrating that even a fair-coin-equivalent strategy bleeds significant value to costs over 986,960 trades." />
+</p>
+
+*The cost bar in dollars: the AlwaysUp baseline (bets up on every
+window) on Bitstamp under the calibrated Model B cost model, all
+986,960 windows in the validation suite's reach. The monotonic decline
+to roughly −$72,000 is the cost drag from spread + fee + slippage on a
+strategy with no informational edge. Beating this requires a
+demonstrable edge over the market's implied probability — the bar the
+Phase 2 sweep above tried to clear and could not.*
+
+### Hypothesis test
+
+The strategy under test is momentum: at a chosen decision minute
+within a 5-minute window, bet with the partial move if it exceeds a
+threshold, against it if mirror-symmetric. The (C) reframing of Gate 2
+replaces the 1:1-payout question ("does the strategy beat 50% after
+costs?") with the variable-payout question ("does the strategy beat
+the implied probability the market would have priced for the same
+signal bucket, by enough to clear the cost bar?"). The framework
+applies Bonferroni correction across the full candidate grid and a
+penalty for the Chainlink vs. Bitstamp feed-divergence rate. Gate 2
+verdict: 0 of 160 cells clear.
+
+### Live latency observation
+
+A read-only WebSocket observer connects to Coinbase Advanced Trade
+public ticker (BTC-USD) and Polymarket CLOB market channel (Up tokens
+of active markets), timestamps every event with `time.monotonic_ns()`
+at process arrival, and appends to a session CSV. A live Dash dashboard
+shows three panels (spot / PM mid / instantaneous lag) and auto-rolls
+the focal asset when one resolves. Post-session analysis computes the
+baseline-vs-triggered comparison (the hero figure above), per-asset
+distributions, and a written `summary.md`. The 8-hour session above is
+the one whose outputs ship in this repo.
+
+## Repository structure
 
 ```
-btc-predictor/
-  data/
-    raw/        # downloaded files (gitignored)
-    clean/      # cleaned parquets (gitignored)
-    windows/    # reconstructed window tables (gitignored)
-  src/
-    data_pipeline/   download.py, clean.py, windows.py, polymarket.py
-    backtest/        engine.py, costs.py, report.py, split.py
-    strategies/      baselines.py, momentum.py, experiments.py
-    exploration/     sweep_15.py (15-min diagnostic)
-  tests/
-    test_backtester_validation.py
-  docs/
-    project_outcome.md          ← read this first
-    phase_2_plan.md             ← inherited caveats; the "why we believe the result"
-    task_1.1_verification.md    ← Kraken + Bitstamp schemas, verified live
-    task_1.3_verification.md    ← Polymarket schemas, verified live
-    known_answers.md            ← deterministic regression pins
-  config.yaml
-  requirements.txt
-  .python-version
+btc-prediction-market-study/
+├── README.md                       this file
+├── LICENSE                         MIT
+├── config.yaml                     all parameters (no magic numbers in code)
+├── requirements.txt                pinned exact versions
+├── .python-version                 3.12
+│
+├── docs/
+│   ├── project_outcome.md          ← canonical written close-out
+│   ├── phase_2_plan.md             eight-section caveats document
+│   ├── known_answers.md            deterministic regression pins
+│   ├── task_1.1_verification.md    Kraken + Bitstamp schemas, verified live
+│   └── task_1.3_verification.md    Polymarket schemas, verified live
+│
+├── reports/
+│   └── btc_project_final_report.docx  ← prose narrative report
+│
+├── src/
+│   ├── data_pipeline/   download · clean · windows · polymarket
+│   ├── backtest/        engine · costs · report · split
+│   ├── strategies/      baselines · momentum · experiments
+│   └── exploration/     15-min momentum diagnostic
+│
+├── experiments/
+│   └── latency_observation/        ← read-only WebSocket experiment + its own README
+│       ├── discover.py · observe.py · analyze.py · live_dashboard.py
+│       └── results/session_20260601T033502Z/summary.md  ← session results
+│
+├── tests/
+│   └── test_backtester_validation.py   Gate 1 validation suite — 13/13 must pass
+│
+└── assets/                         README inline figures
 ```
+
+`data/`, `results/`, and `experiments/latency_observation/data/` are
+gitignored. Large CSVs, downloaded raw OHLCV, the Kraken bundle, and
+captured session files are reproducible from the code; they are not
+tracked.
+
+## Reading order
+
+Four documents tell the story; pick by what you need:
+
+1. **This README** — the four-confirmations case in the form intended
+   for public reading.
+2. **`docs/project_outcome.md`** — the canonical written outcome
+   document, including the load-bearing mathematical argument, the
+   1:1-payout self-correction story, the durable deliverables, and
+   what a future revisit would change.
+3. **`experiments/latency_observation/results/session_20260601T033502Z/summary.md`** —
+   the live-observation session's own auto-generated summary with the
+   exact distribution statistics.
+4. **`reports/btc_project_final_report.docx`** — the prose narrative
+   report (single file).
+
+## Milestone tags
+
+- **`gate-1-passed`** — the backtester itself is validated. `git
+  checkout gate-1-passed` puts the repo at the state where the
+  pytest suite (13 tests / 13 parametrised IDs, ~90 s) first passed
+  end-to-end on both sources. The Gate 1 known-answer pins from
+  `docs/known_answers.md` reproduce exactly at this tag.
+- **`gate-2-not-cleared`** — the binding Gate 2 verdict. `git checkout
+  gate-2-not-cleared` puts the repo at the state where the
+  (C)-framework test concluded 0 of 160 cells clear the cost bar; the
+  honest negative is recorded here.
 
 ## How to reproduce
 
-This project pins exact versions for reproducibility; running on the
-same inputs reproduces all numbers to the cent (the Gate 1 known-answer
-test verifies this).
+Reproducibility was a design constraint; the validated pins reproduce
+to the cent.
 
 ### Prerequisites
 
 - Python 3.12 (pinned in `.python-version`).
 - [`uv`](https://docs.astral.sh/uv/) for Python install + venv.
-- macOS users: `libomp` for `xgboost` (`brew install libomp`). On Linux,
-  `libgomp` is often present; install it via your package manager if
-  `xgboost` fails to import.
+- macOS users: `libomp` for `xgboost` (`brew install libomp`). On
+  Linux, `libgomp` is often present; install via the package manager
+  if `xgboost` fails to import.
 
 ### Setup
 
 ```sh
-# one-time per machine
 curl -LsSf https://astral.sh/uv/install.sh | sh
-# (macOS only) brew install libomp
-
-# per clone
+# brew install libomp                                 # macOS only
 uv python install 3.12
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 ```
 
-### Reproduce the pipeline end-to-end
+### Reproduce the validated pipeline
 
 ```sh
-# Fetch raw OHLCV (~150 MB Bitstamp + a multi-GB Kraken Google Drive bundle).
-# Re-runnable; skips files that already exist unless --force.
+# Raw data fetch (~150 MB Bitstamp + multi-GB Kraken Google Drive bundle)
 .venv/bin/python -m src.data_pipeline.download
 
-# Polymarket calibration sample for Model B (500 markets, ~30s).
+# Polymarket calibration sample for Model B (500 markets)
 .venv/bin/python -m src.data_pipeline.polymarket
 
-# Clean, detect gaps, write cleaned parquets.
+# Clean + detect gaps; reconstruct 5-min windows
 .venv/bin/python -m src.data_pipeline.clean
-
-# Reconstruct 5-minute windows.
 .venv/bin/python -m src.data_pipeline.windows
 
-# Run the Gate 1 validation suite — should be 13/13 PASSED in ~90s.
+# Gate 1 validation suite — 13 / 13 must pass before any Phase 2 result
+# is trustworthy. ~90 seconds.
 .venv/bin/python -m pytest tests/test_backtester_validation.py -v
 
-# Time-ordered split report (does not unlock the test set).
+# Time-ordered split report (does not unlock the test set)
 .venv/bin/python -m src.backtest.split --report
 
-# Phase 2 sweep + (C) framework analysis.
+# Phase 2 sweep + (C) framework analysis (reproduces the Gate 2 verdict)
 .venv/bin/python -m src.strategies.experiments
 
-# Optional: 15-minute exploratory diagnostic.
+# Optional: 15-minute exploratory diagnostic
 .venv/bin/python -m src.exploration.sweep_15
 ```
 
-The Gate 1 suite must pass before any Phase 2 result is trustworthy.
-The (C) framework analysis reproduces the Gate 2 verdict.
+### Reproduce a latency observation session
+
+```sh
+.venv/bin/python experiments/latency_observation/discover.py
+.venv/bin/python experiments/latency_observation/observe.py --duration 28800     # 8 hours
+# in another terminal while observe.py runs:
+.venv/bin/python experiments/latency_observation/live_dashboard.py
+# after observe.py finishes:
+.venv/bin/python experiments/latency_observation/analyze.py --session session_<UTC-start>
+```
+
+See `experiments/latency_observation/README.md` for the experiment's
+own scope-lock, architecture, and the actual-session-ran-and-found
+section.
 
 ## License
 
@@ -261,14 +363,20 @@ MIT. See [LICENSE](LICENSE).
 
 ## What this project is — and isn't
 
-- It is a personal research project applying careful methodology
-  (typed lookahead barrier, pre-registered cost bar, Bonferroni-corrected
-  multi-cell testing, gated pass/fail checkpoints) to a question whose
-  honest answer was always more likely to be "no".
-- It is not an investment recommendation, a trading system, or a claim
-  about future market behavior. The result documents what the public
-  historical data showed.
-- It is not actively maintained. The toolkit (data pipeline,
-  backtester, cost models, validation suite) is reusable for related
-  questions on related data; the verdict on this specific question is
-  final.
+- **It is research that produced a negative result.** The toolkit
+  (data pipeline, backtester, two cost models, lookahead-safe window
+  reconstruction, validation suite, read-only latency observer) and
+  the four-confirmation rebuttal of the "tradeable edge on this
+  market" claim are the deliverables. **The negative result is
+  itself the contribution** — published cheaply and honestly so others
+  can build on it or refute it.
+- **It is not a trading system.** No live capital was risked. There
+  is no order-placement code anywhere in the repository. The
+  WebSocket observer carries a top-of-file scope-lock comment in
+  every module forbidding auth, signing, orders, or money paths.
+- **It is not actively maintained.** The codebase is reusable for
+  related questions on related data — the engine takes any
+  `Strategy` Protocol implementation, the cost models are pluggable,
+  the latency observer can be pointed at any pair of public WS feeds
+  with minor parser changes. The verdict on the specific question
+  this project asked is final.
